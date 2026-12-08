@@ -112,6 +112,10 @@ split across lines, exempt types via the environment variable and via
 `exempt_types.txt`, light models, unset model, `inherit` both ways
 (defensive), malformed input (fail-open), and full model IDs (defensive).
 
+## Verified environment
+
+- v0.1.0: verified with Claude Code 2.1.332 and Python 3.12.3 (tests 13/13 passed).
+
 ## Notes and limits
 
 - The guard sees only the per-invocation `model` field. It does not audit
