@@ -1,0 +1,4 @@
+subagent_model_guard.log.jsonl
+exempt_types.txt
+__pycache__/
+*.pyc

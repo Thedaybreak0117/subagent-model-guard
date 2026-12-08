@@ -1,0 +1,5 @@
+# Subagent types whose heavy model is their design (pinned in their agent
+# definition) and are therefore exempt from the reason-line requirement.
+# One name per line. These are examples -- replace with your own.
+# my-judge
+# my-architect
