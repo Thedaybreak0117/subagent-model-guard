@@ -28,7 +28,8 @@ themselves — in writing, in the request, where the reason stays visible.
 
 ## How it works
 
-- The hook reads the `PreToolUse` payload for the `Agent` tool on stdin.
+- The hook reads the `PreToolUse` payload for the `Agent` tool on stdin,
+  as UTF-8 JSON whatever the locale's encoding is.
 - No explicit `model`, or a non-heavy model → allow (exit 0).
 - Heavy = the model string names `opus` or `fable`. The hook also treats
   `inherit` and full model IDs (e.g. `claude-opus-…`) as heavy; current
@@ -107,10 +108,13 @@ have (e.g. `py -3`) in the hook command instead.
 python3 tests/test_subagent_model_guard.py
 ```
 
-Thirteen cases: heavy with/without a reason, an empty reason, a reason
-split across lines, exempt types via the environment variable and via
-`exempt_types.txt`, light models, unset model, `inherit` both ways
-(defensive), malformed input (fail-open), and full model IDs (defensive).
+Twenty-six cases: heavy with/without a reason, an empty reason, a reason
+split across lines, a full-width colon, exempt types via the environment
+variable and via `exempt_types.txt`, light models, unset model, `inherit`
+both ways (defensive), malformed input (fail-open), and full model IDs
+(defensive); prompts with non-ASCII text when the guard's stdin uses a
+non-UTF-8 locale encoding (cp932, cp1252, ascii); and what is written to
+the log (denies and reason-line allows only, never prompt text).
 
 ## Verified environment
 

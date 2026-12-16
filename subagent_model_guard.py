@@ -77,9 +77,20 @@ def is_heavy(model: str) -> bool:
     return m == "inherit" or "opus" in m or "fable" in m
 
 
+def read_payload():
+    # The payload is UTF-8 JSON. Read the bytes and let json decode them
+    # rather than trusting the locale's encoding for stdin: on a non-UTF-8
+    # locale (cp932, cp1252, ... on Windows) a prompt with non-ASCII text
+    # does not decode, and fail-open would then allow every such launch
+    # without a word and without a log line.
+    stream = getattr(sys.stdin, "buffer", None)
+    raw = stream.read() if stream is not None else sys.stdin.read()
+    return json.loads(raw)
+
+
 def main() -> int:
     try:
-        data = json.loads(sys.stdin.read())
+        data = read_payload()
         tool_input = data.get("tool_input") or {}
         model = tool_input.get("model")
         if not isinstance(model, str) or not model.strip():
