@@ -6,10 +6,13 @@ Each case feeds a PreToolUse payload on stdin and checks the exit code:
 0 = allow, 2 = deny. The guard's log file is redirected to a temp dir by
 copying the script there, so the real log is never touched.
 
-The payload always travels as UTF-8 bytes, the way Claude Code sends it.
-Cases that name a stdin encoding run the guard with that encoding as its
-locale default for stdin (PYTHONIOENCODING), which is what a non-UTF-8
-Windows locale looks like. A second table checks what gets logged.
+The payload travels as UTF-8 bytes unless a case names a payload encoding.
+UTF-8 is what Claude Code is expected to send; that has not been checked on
+a real Windows machine, so a third table sends the payload in the locale's
+own encoding instead. Cases that name a stdin encoding run the guard with
+that encoding as its locale default for stdin (PYTHONIOENCODING), which
+stands in for a non-UTF-8 Windows locale. A last table checks what gets
+logged.
 """
 import json
 import os
@@ -26,7 +29,7 @@ LOG_NAME = "subagent_model_guard.log.jsonl"
 
 
 def run_full(payload, env_extra=None, raw=None, files=None,
-             stdin_encoding=None):
+             stdin_encoding=None, payload_encoding="utf-8"):
     """Run the guard once; return (exit code, parsed log entries, raw log)."""
     with tempfile.TemporaryDirectory() as td:
         script = Path(td) / "subagent_model_guard.py"
@@ -44,7 +47,7 @@ def run_full(payload, env_extra=None, raw=None, files=None,
         data = raw if raw is not None else json.dumps(payload,
                                                       ensure_ascii=False)
         p = subprocess.run([sys.executable, str(script)],
-                           input=data.encode("utf-8"),
+                           input=data.encode(payload_encoding),
                            capture_output=True, env=env)
         log_path = Path(td) / LOG_NAME
         log_text = (log_path.read_text(encoding="utf-8")
@@ -53,8 +56,10 @@ def run_full(payload, env_extra=None, raw=None, files=None,
         return p.returncode, entries, log_text
 
 
-def run(payload, env_extra=None, raw=None, files=None, stdin_encoding=None):
-    return run_full(payload, env_extra, raw, files, stdin_encoding)[0]
+def run(payload, env_extra=None, raw=None, files=None, stdin_encoding=None,
+        payload_encoding="utf-8"):
+    return run_full(payload, env_extra, raw, files, stdin_encoding,
+                    payload_encoding)[0]
 
 
 def payload(model=None, subagent_type="", prompt="", description=""):
@@ -126,6 +131,20 @@ ENCODING_CASES = [
      payload(model="sonnet", prompt=NON_ASCII_PROMPT), "cp932", 0),
 ]
 
+# (name, payload, payload encoding, stdin encoding of the guard process, want)
+# The opposite direction: the JSON itself is written in the locale's
+# encoding. Those bytes are not valid UTF-8, so the guard falls back to the
+# locale's encoding. Bytes it cannot read either way stay fail-open.
+LATIN_PROMPT = "caf\u00e9 r\u00e9sum\u00e9 summary"
+LOCALE_ENCODED_CASES = [
+    ("cp932-encoded payload, cp932 stdin locale, no reason -> deny",
+     payload(model="opus", prompt=NON_ASCII_PROMPT), "cp932", "cp932", 2),
+    ("cp1252-encoded payload, cp1252 stdin locale, no reason -> deny",
+     payload(model="opus", prompt=LATIN_PROMPT), "cp1252", "cp1252", 2),
+    ("cp932-encoded payload, ascii stdin locale -> allow (fail-open)",
+     payload(model="opus", prompt=NON_ASCII_PROMPT), "cp932", "ascii", 0),
+]
+
 SECRET = "prompt-text-that-must-not-be-logged"
 LOG_KEYS = {"ts", "model", "subagent_type", "verdict", "reason"}
 
@@ -162,6 +181,28 @@ def log_checks():
            f"exit {rc}, log {entries}")
 
     rc, entries, text = run_full(
+        payload(model="opus", subagent_type="worker", prompt=NON_ASCII_PROMPT),
+        stdin_encoding="cp932", payload_encoding="cp932")
+    yield ("deny of a cp932-encoded payload is logged once on a cp932 stdin locale",
+           rc == 2 and len(entries) == 1
+           and set(entries[0]) == LOG_KEYS
+           and entries[0]["verdict"] == "deny"
+           and entries[0]["reason"] == "missing-reason-line"
+           and entries[0]["model"] == "opus"
+           and entries[0]["subagent_type"] == "worker",
+           f"exit {rc}, log {entries}")
+
+    rc, entries, text = run_full(
+        payload(model="opus", prompt="Opus reason\uff1a\u8a2d\u8a08\u306e\u78ba\u8a8d\n" + NON_ASCII_PROMPT),
+        stdin_encoding="cp932", payload_encoding="cp932")
+    yield ("allow by a full-width-colon reason line in a cp932-encoded payload is logged",
+           rc == 0 and len(entries) == 1
+           and set(entries[0]) == LOG_KEYS
+           and entries[0]["verdict"] == "allow"
+           and entries[0]["reason"] == "reason-line-present",
+           f"exit {rc}, log {entries}")
+
+    rc, entries, text = run_full(
         payload(model="opus", subagent_type="my-judge", prompt="work"),
         env_extra={"SUBAGENT_GUARD_EXEMPT_TYPES": "my-judge"})
     yield ("exempt launch is not logged",
@@ -187,6 +228,13 @@ def main():
         print(f"{'PASS' if ok else 'FAIL'}: {name} (exit {got}, want {want})")
     for name, pl, stdin_encoding, want in ENCODING_CASES:
         got = run(pl, stdin_encoding=stdin_encoding)
+        ok = got == want
+        total += 1
+        failed += 0 if ok else 1
+        print(f"{'PASS' if ok else 'FAIL'}: {name} (exit {got}, want {want})")
+    for name, pl, payload_encoding, stdin_encoding, want in LOCALE_ENCODED_CASES:
+        got = run(pl, stdin_encoding=stdin_encoding,
+                  payload_encoding=payload_encoding)
         ok = got == want
         total += 1
         failed += 0 if ok else 1

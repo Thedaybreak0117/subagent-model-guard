@@ -28,8 +28,12 @@ themselves — in writing, in the request, where the reason stays visible.
 
 ## How it works
 
-- The hook reads the `PreToolUse` payload for the `Agent` tool on stdin,
-  as UTF-8 JSON whatever the locale's encoding is.
+- The hook reads the `PreToolUse` payload for the `Agent` tool on stdin
+  as JSON. It tries UTF-8 first, whatever the locale's encoding is, and
+  falls back to the locale's encoding only when the bytes are not valid
+  UTF-8. (Which encoding Claude Code uses for the payload on a non-UTF-8
+  Windows locale has not been verified on a real machine; the fallback
+  covers both.)
 - No explicit `model`, or a non-heavy model → allow (exit 0).
 - Heavy = the model string names `opus` or `fable`. The hook also treats
   `inherit` and full model IDs (e.g. `claude-opus-…`) as heavy; current
@@ -108,13 +112,15 @@ have (e.g. `py -3`) in the hook command instead.
 python3 tests/test_subagent_model_guard.py
 ```
 
-Twenty-six cases: heavy with/without a reason, an empty reason, a reason
+Thirty-one cases: heavy with/without a reason, an empty reason, a reason
 split across lines, a full-width colon, exempt types via the environment
 variable and via `exempt_types.txt`, light models, unset model, `inherit`
 both ways (defensive), malformed input (fail-open), and full model IDs
-(defensive); prompts with non-ASCII text when the guard's stdin uses a
-non-UTF-8 locale encoding (cp932, cp1252, ascii); and what is written to
-the log (denies and reason-line allows only, never prompt text).
+(defensive); UTF-8 prompts with non-ASCII text when the guard's stdin
+uses a non-UTF-8 locale encoding (cp932, cp1252, ascii); payloads written
+in the locale's own encoding instead of UTF-8 (cp932, cp1252), and bytes
+that are unreadable either way (fail-open); and what is written to the
+log (denies and reason-line allows only, never prompt text).
 
 ## Verified environment
 
